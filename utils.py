@@ -3,8 +3,17 @@ import socket
 import getpass
 import platform
 import requests
-from typing import Dict, Any
 import psutil
+from database import db
+from models.user import User
+from fastapi import Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordBearer
+from datetime import datetime, timedelta, timezone
+from typing import Dict, Any, Optional
+from config import ACCESS_TOKEN_EXPIRE_MINUTES, SECRET_KEY, ALGORITHM
+from jose import jwt, JWTError
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/v1/auth/token")
 
 def get_system_data() -> Dict[str, Any]:
     data = {}
@@ -85,3 +94,48 @@ def get_system_data() -> Dict[str, Any]:
     data["most_used_applications"] = top_processes
 
     return data
+
+def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
+    """
+    Creates a JWT access token. This is used by the /token endpoint.
+
+    Args:
+        data (dict): The payload to encode into the token. Must contain a 'sub' claim.
+        expires_delta (Optional[timedelta]): How long the token should be valid for.
+                                             If None, uses the default from settings.
+    Returns:
+        str: The encoded JWT.
+    """
+    to_encode = data.copy()
+    if expires_delta:
+        expire = datetime.now(timezone.utc) + expires_delta
+    else:
+        expire = datetime.now(timezone.utc) + timedelta(minutes=int(ACCESS_TOKEN_EXPIRE_MINUTES))
+    
+    # 'sub' (subject) claim is standard and crucial for identifying the user
+    if "sub" not in to_encode:
+        raise ValueError("Payload data must contain a 'sub' claim for the token subject.")
+    
+    to_encode.update({"exp": expire})
+    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return encoded_jwt
+
+async def get_current_user(token: str = Depends(oauth2_scheme)):
+    credentials_exception = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        username: str = payload.get("sub")
+        if username is None:
+            raise credentials_exception
+    except JWTError:
+        raise credentials_exception
+
+    # Fetch user from MongoDB (await the result)
+    user = await db["users"].find_one({"username": username})
+    if user is None:
+        raise credentials_exception
+    return User(**user)
