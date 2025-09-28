@@ -67,20 +67,12 @@ async def signup(user: UserSignup):
             detail="Username already exists"
         )
 
-    # Get public IP
-    pub_ip = requests.get('https://api.ipify.org', timeout=5).text
-    if not pub_ip:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to get public IP"
-        )
-
     # Hash password and store user
     hashed_password = pwd_context.hash(user.password)
     user_dict = {
         "username": user.username,
         "password": hashed_password,
-        "ip_address": pub_ip
+        "ip_address": user.ip_address
     }
     await collection.insert_one(user_dict)
 
