@@ -1,5 +1,5 @@
-import re
-import requests
+import re, base64, logging
+from routers.dashboard import clients
 from datetime import timedelta
 from database import db
 from fastapi import APIRouter, HTTPException, status, Depends
@@ -9,6 +9,8 @@ from passlib.context import CryptContext
 from config import ACCESS_TOKEN_EXPIRE_MINUTES
 from utils import create_access_token
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(
     prefix="/api/v1/auth",
     tags=["Authentication"],
@@ -17,7 +19,6 @@ router = APIRouter(
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 collection = db['users']
 
-# Validation functions
 def validate_username(username: str) -> bool:
     if not (3 <= len(username) <= 20):
         return False
@@ -40,7 +41,6 @@ def validate_password(password: str) -> bool:
 
 @router.post("/signup")
 async def signup(user: UserSignup):
-    # Validate inputs
     if not validate_username(user.username):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -58,7 +58,6 @@ async def signup(user: UserSignup):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Passwords do not match"
         )
-
     # Check if username exists
     existing_user = await collection.find_one({"username": user.username})
     if existing_user:
@@ -66,13 +65,20 @@ async def signup(user: UserSignup):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Username already exists"
         )
+    
+    ip_address =  base64.b64decode(user.passkey.encode("utf-8")).decode("utf-8")
+    logger.warning(f"Decoded IP address from passkey: {ip_address}")
+    if ip_address not in list(clients.keys()):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid passkey"
+        )
 
-    # Hash password and store user
     hashed_password = pwd_context.hash(user.password)
     user_dict = {
         "username": user.username,
         "password": hashed_password,
-        "ip_address": user.ip_address
+        "ip_address": ip_address
     }
     await collection.insert_one(user_dict)
 
@@ -86,14 +92,12 @@ async def signup(user: UserSignup):
 
 @router.post("/login")
 async def login(user: UserLogin):
-    # Validate inputs
     if not validate_username(user.username):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid username format"
         )
 
-    # Find user
     db_user = await collection.find_one({"username": user.username})
     if not db_user:
         raise HTTPException(
@@ -101,7 +105,6 @@ async def login(user: UserLogin):
             detail="Invalid username or password"
         )
 
-    # Verify password
     if not pwd_context.verify(user.password, db_user["password"]):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -119,14 +122,12 @@ async def login(user: UserLogin):
 @router.post("/token")
 async def login_for_access_token(form_data: OAuth2PasswordRequestForm = Depends()):
     """OAuth2 compatible token endpoint for authentication."""
-    # Validate inputs
     if not validate_username(form_data.username):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid username format"
         )
 
-    # Find user
     db_user = await collection.find_one({"username": form_data.username})
     if not db_user:
         raise HTTPException(
@@ -135,7 +136,6 @@ async def login_for_access_token(form_data: OAuth2PasswordRequestForm = Depends(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    # Verify password
     if not pwd_context.verify(form_data.password, db_user["password"]):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

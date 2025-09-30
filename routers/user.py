@@ -15,7 +15,7 @@ router = APIRouter(
 @router.get("/me", response_model=User)
 async def read_current_user(current_user: User = Depends(get_current_user)):
     return current_user
-
+    
 @router.get("/")
 async def get_users_by_ip(
     username: str = Query(..., description="Username to filter users by"),

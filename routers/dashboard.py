@@ -57,16 +57,22 @@ async def disconnect(sid):
 @sio.event
 async def update_system_data(sid, data):
     parent_key = list(data.keys())[0]
+    logger.warning(f"Received system data from client with IP: {sid}")
     clients[parent_key] = sid
     client_system_data.update(data)
     logger.warning(f"Data received from client")
+
+@sio.event
+async def acknowledge_command(sid, result):
+    logger.warning(f"Command acknowledged by client {sid}: {result}")
 
 @router.post('/command')
 async def command(payload: CommandPayload):
     try:
         response = await process_message(payload.command)
-        logging.info(f"Agent response: {response}")
-        await sio.emit('execute_command', response, to=clients[f'{payload.ip_address}'])  # Added await for async emit
+        logger.warning(f"Processed command: {response}")
+        logger.warning(f"Emitting command to client with IP: {clients[f'{payload.ip_address}']}")
+        await sio.emit('execute_command', response, to=clients[f'{payload.ip_address}'])
         return response
     except Exception as e:
         logger.error(f"Error processing command: {str(e)}")

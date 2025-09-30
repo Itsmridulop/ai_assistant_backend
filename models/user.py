@@ -1,3 +1,4 @@
+# Corrected user.py
 from pydantic import BaseModel
 from typing import Optional, List, Dict
 
@@ -10,8 +11,8 @@ class UserLogin(BaseModel):
 class UserSignup(BaseModel):
     username: str
     password: str
-    ip_address: str
     confirmPassword: str
+    passkey: str
     connected_by: Optional[str] = None
     requested_by: Optional[List[str]] = None
     data: Optional[List[Dict]] = None
