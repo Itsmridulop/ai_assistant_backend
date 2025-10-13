@@ -1,15 +1,28 @@
 import socketio, asyncio, logging, os
 
-from livekit.api import LiveKitAPI
+from livekit.api import LiveKitAPI, AccessToken, VideoGrants
+from fastapi import Query
 from models.dashboard import CommandPayload
 from socketio.async_server import AsyncServer
+from pydantic import BaseModel
 from agents.client_agent import process_message
 from fastapi import APIRouter, HTTPException
+from config import LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET
+from database import db
 
-logger = logging.getLogger(__name__)
+# logger = logging.getLogger(__name__)
 
-sio: AsyncServer = socketio.AsyncServer(async_mode='asgi', cors_allowed_origins="*")
+sio: AsyncServer = socketio.AsyncServer(
+    async_mode='asgi',
+    cors_allowed_origins="*",
+    # logger=True,
+    # engineio_logger=True
+)
 socket_app = socketio.ASGIApp(sio, socketio_path="/api/v1/user/dashboard")
+
+class TokenRequest(BaseModel):
+    roomName: str
+    participantName: str
 
 router = APIRouter(
     prefix="/api/v1/user/dashboard",
@@ -52,28 +65,44 @@ async def disconnect(sid):
             break
     if client_ip and client_ip in client_system_data:
         del client_system_data[client_ip]
-    logger.warning(f"Client disconnected: {sid}")
+    # logger.warning(f"Client disconnected: {sid}")
 
 @sio.event
-async def update_system_data(sid, data):
+async def update_system_data(sid, data: dict):
     parent_key = list(data.keys())[0]
-    logger.warning(f"Received system data from client with IP: {sid}")
-    clients[parent_key] = sid
+    if parent_key not in list(clients.keys()):
+        username = data.get('username', None)
+        userdata = await db["users"].find_one({"username": username})
+        if userdata["ip_address"] != parent_key:
+            await db["users"].update_one(
+                {"username": username},
+                {"$set": {"ip_address": parent_key}}
+            )
+        clients[parent_key] = sid
     client_system_data.update(data)
-    logger.warning(f"Data received from client")
 
 @sio.event
 async def acknowledge_command(sid, result):
-    logger.warning(f"Command acknowledged by client {sid}: {result}")
+    # logger.warning(f"Command acknowledged by client {sid}: {result}")
+    pass
+
+@router.get("/token")
+def get_token(identity: str = Query(...), room_name: str = Query("default-room")):
+    token = AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET)
+    token.identity = identity
+    token.with_grants(VideoGrants(room_join=True, room=room_name))
+
+    jwt_token = token.to_jwt()
+
+    return {"token": jwt_token, "url": LIVEKIT_URL}
 
 @router.post('/command')
 async def command(payload: CommandPayload):
     try:
-        response = await process_message(payload.command)
-        logger.warning(f"Processed command: {response}")
-        logger.warning(f"Emitting command to client with IP: {clients[f'{payload.ip_address}']}")
-        await sio.emit('execute_command', response, to=clients[f'{payload.ip_address}'])
-        return response
+        # logger.warning(f"Processed command: {payload.command}")
+        # logger.warning(f"Emitting command to client with IP: {clients[f'{payload.ip_address}']}")
+        await sio.emit('execute_command', payload.command, to=clients[f'{payload.ip_address}'])
+        return payload.command
     except Exception as e:
-        logger.error(f"Error processing command: {str(e)}")
+        # logger.error(f"Error processing command: {str(e)}")
         raise HTTPException(status_code=500, detail="Internal server error")

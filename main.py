@@ -1,6 +1,6 @@
 import logging, os
 
-from livekit.api import LiveKitAPI, AccessToken
+from livekit.api import LiveKitAPI
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from routers import user, auth, dashboard

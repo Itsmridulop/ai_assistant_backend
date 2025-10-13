@@ -1,10 +1,19 @@
 import os, logging, asyncio, json, re
-
-from livekit.agents import JobContext, WorkerOptions, cli
 import google.generativeai as genai
+
+from livekit.rtc import  DataPacket, Room
+from livekit.api import AccessToken, VideoGrants
+from dotenv import load_dotenv
+from datetime import timedelta
 from dotenv import load_dotenv
 
 load_dotenv()
+
+LIVEKIT_URL = os.getenv("LIVEKIT_URL")
+LIVEKIT_API_KEY = os.getenv("LIVEKIT_API_KEY")
+LIVEKIT_API_SECRET = os.getenv("LIVEKIT_API_SECRET")
+ROOM_NAME = os.getenv("ROOM_NAME")
+
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
 genai.configure(api_key=os.getenv("GOOGLE_API_KEY"))
@@ -86,12 +95,41 @@ async def process_message(message: str) -> dict:
         logging.error(f"Error processing message with Gemini: {str(e)}")
         return {"error": "Internal processing error"}
 
-async def entrypoint(ctx: JobContext):
-    async def handle_message(message: str):
-        response = await process_message(message)
-        logging.info(f"Processed message: {message}, Response: {response}")
-    
-    ctx.add_message_handler(handle_message)
+
+async def main():
+    token = AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET)
+    token.identity = "agent"
+    token.ttl = timedelta(hours=1)
+    token.with_grants(VideoGrants(room_join=True, room=ROOM_NAME))
+    jwt = token.to_jwt()
+
+    room = Room()
+    await room.connect(LIVEKIT_URL, jwt)
+    logging.info(f"Agent joined room: {ROOM_NAME}")
+
+    def on_data(packet: DataPacket):
+        try:
+            msg = packet.data.decode()
+            topic = packet.topic
+            logging.info(f"Received message: {msg}, topic={topic}")
+            asyncio.create_task(handle_message(msg, room))
+        except Exception as e:
+            logging.error(f"Error decoding packet: {e}")
+
+    room.on("data_received", on_data)
+
+
+    while True:
+        await asyncio.sleep(1)
+
+async def handle_message(msg: str, room: Room):
+    """Runs asynchronously but is triggered from sync callback"""
+    result = await process_message(msg)
+    logging.info(f"Processed result: {result}")
+    await room.local_participant.publish_data(
+        json.dumps(result).encode(),
+        topic="command-response"
+    )
 
 if __name__ == "__main__":
-    cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint))
+    asyncio.run(main())

@@ -26,72 +26,9 @@ def validate_username(username: str) -> bool:
         return False
     return True
 
-def validate_password(password: str) -> bool:
-    if len(password) <= 8:
-        return False
-    if not re.search(r"[A-Z]", password):
-        return False
-    if not re.search(r"[a-z]", password):
-        return False
-    if not re.search(r"[0-9]", password):
-        return False
-    if not re.search(r"[!@#$%^&*(),.?\":{}|<>]", password):
-        return False
-    return True
-
-@router.post("/signup")
-async def signup(user: UserSignup):
-    if not validate_username(user.username):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Username must be 3-20 characters long and contain only letters, numbers, or underscores"
-        )
-    
-    if not validate_password(user.password):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Password must be at least 8 characters long and contain uppercase, lowercase, number, and special character"
-        )
-    
-    if user.password != user.confirmPassword:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Passwords do not match"
-        )
-    # Check if username exists
-    existing_user = await collection.find_one({"username": user.username})
-    if existing_user:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Username already exists"
-        )
-    
-    ip_address =  base64.b64decode(user.passkey.encode("utf-8")).decode("utf-8")
-    logger.warning(f"Decoded IP address from passkey: {ip_address}")
-    if ip_address not in list(clients.keys()):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid passkey"
-        )
-
-    hashed_password = pwd_context.hash(user.password)
-    user_dict = {
-        "username": user.username,
-        "password": hashed_password,
-        "ip_address": ip_address
-    }
-    await collection.insert_one(user_dict)
-
-    access_token_expires = timedelta(minutes=int(ACCESS_TOKEN_EXPIRE_MINUTES))
-    access_token = create_access_token(
-        data={"sub": user.username},
-        expires_delta=access_token_expires
-    )
-
-    return { "access_token": access_token, "token_type": "bearer", "message": "User created successfully"}
-
 @router.post("/login")
 async def login(user: UserLogin):
+    
     if not validate_username(user.username):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
