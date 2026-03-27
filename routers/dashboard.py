@@ -29,12 +29,6 @@ router = APIRouter(
     tags=["users-dashboard"],
 )
 
-livekit_api = LiveKitAPI(
-    url=os.getenv("LIVEKIT_URL"),
-    api_key=os.getenv("LIVEKIT_API_KEY"),
-    api_secret=os.getenv("LIVEKIT_API_SECRET"),
-)
-
 clients = {}
 client_system_data = {}
 ip = ''
@@ -69,6 +63,7 @@ async def disconnect(sid):
 
 @sio.event
 async def update_system_data(sid, data: dict):
+    # logger.warning(f"Received system data: {data}")
     parent_key = list(data.keys())[0]
     if parent_key not in list(clients.keys()):
         username = data.get('username', None)
